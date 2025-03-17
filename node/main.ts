@@ -4,13 +4,15 @@ import process from "node:process";
 import { URL, format, parse } from "node:url";
 
 const port = process.env.PORT || 3000;
+const server = http.createServer(middleware);
+server.listen(port, () => console.log(`Server listen at http://localhost:${port}`));
 
 const X_MOD_REQ = "x-modreq-";
 const X_MOD_RES = "x-modres-";
 const X_MOD_LOCATION = "x-mod-location";
 
-const server = http.createServer(async (req, res) => {
-    setAccessControl(res, req.headers["origin"] || "*");
+export async function middleware(req: http.IncomingMessage, res: http.ServerResponse) {
+    setCORSHeaders(req, res);
 
     if (!req.url || req.url === "/") {
         return res.end(`Usage:
@@ -67,10 +69,11 @@ const json = await response.json();`);
         res.statusCode = resp.statusCode!;
 
         // forward headers
-        for (const [key, value] of Object.entries(resp.headers)) {
-            res.setHeader(key, value!);
-        }
+        const respHeaders = removeRestrictionHeaders({ ...resp.headers });
         for (const [key, value] of Object.entries(modResHeaders)) {
+            respHeaders[key] = value;
+        }
+        for (const [key, value] of Object.entries(respHeaders)) {
             res.setHeader(key, value!);
         }
         res.addTrailers(resp.trailers);
@@ -80,9 +83,9 @@ const json = await response.json();`);
             resp.statusCode &&
             resp.statusCode >= 300 &&
             resp.statusCode < 400 &&
-            typeof resp.headers["location"] === "string"
+            typeof respHeaders["location"] === "string"
         ) {
-            const location = resp.headers["location"];
+            const location = respHeaders["location"];
             // forward the 'Location' header
             if (isURL(location)) {
                 // absolute
@@ -92,21 +95,11 @@ const json = await response.json();`);
                 res.setHeader("location", url.origin + "/" + new URL(location, url));
             }
         }
-
-        // flush headers
-        setAccessControl(res, req.headers["origin"] || "*");
-        res.flushHeaders();
     } catch (e) {
         // do not break the server when fetch error
         handleError(res, e);
     }
-});
-
-server.listen(port, () => console.log(`Server listen at http://localhost:${port}`));
-
-/**
- * Utils
- */
+}
 
 function handleError(response: http.ServerResponse, e: unknown) {
     response.statusCode = 599;
@@ -117,14 +110,47 @@ function handleError(response: http.ServerResponse, e: unknown) {
     response.end(info);
 }
 
-function setAccessControl(response: http.ServerResponse, origin: string) {
-    response.setHeader("access-control-allow-origin", origin);
-    response.setHeader("access-control-allow-headers", "*");
-    response.setHeader("access-control-allow-methods", "*");
+function setCORSHeaders(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!req.headers.origin) return;
+    res.setHeader(
+        "access-control-allow-origin",
+        req.headers.origin !== "null" ? req.headers.origin : "*"
+    );
+    res.setHeader("access-control-allow-credentials", "true");
+
+    if (req.method === "OPTIONS") {
+        res.setHeader(
+            "access-control-allow-headers",
+            req.headers["access-control-request-headers"] || "*"
+        );
+        res.setHeader(
+            "access-control-allow-methods",
+            req.headers["access-control-request-method"] || "*"
+        );
+        res.setHeader("access-control-max-age", "7200");
+    } else {
+        res.setHeader("access-control-expose-headers", "*");
+    }
+
+    res.flushHeaders();
 }
 
-type HTTPRequestOptions = string | http.RequestOptions | URL;
-function request(
+function removeRestrictionHeaders(headers: http.IncomingHttpHeaders) {
+    for (const k of [
+        "strict-transport-security",
+        "content-security-policy",
+        "content-security-policy-report-only",
+        "cross-origin-resource-policy",
+        "cross-origin-embedder-policy",
+        "permissions-policy",
+        "x-frame-options",
+    ])
+        delete headers[k];
+    return headers;
+}
+
+export type HTTPRequestOptions = string | http.RequestOptions | URL;
+export function request(
     options: HTTPRequestOptions,
     callback?: (res: http.IncomingMessage) => void
 ): http.ClientRequest {

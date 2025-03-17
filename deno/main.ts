@@ -1,24 +1,32 @@
 Deno.serve(serveHandler);
 
-function forbidURL(url: URL, request: Request, info: Deno.ServeHandlerInfo): boolean {
+function isURLForbidden(url: URL, request: Request, info: Deno.ServeHandlerInfo): boolean {
     if (url.host.includes("tv") && url.pathname.endsWith("manifest.mpd")) {
         console.log(info.remoteAddr);
         return true;
     }
-
     return false;
 }
 
-function formatDate(date?: number | Intl.Formattable | undefined) {
-    return new Intl.DateTimeFormat("zh-CN", {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "numeric",
-        minute: "numeric",
-        second: "numeric",
-        timeZone: "Asia/Shanghai",
-    }).format(date);
+function log(request: Request, url: URL) {
+    function formatDate(date?: number | Intl.Formattable | undefined) {
+        return new Intl.DateTimeFormat("zh-CN", {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "numeric",
+            minute: "numeric",
+            second: "numeric",
+            timeZone: "Asia/Shanghai",
+        }).format(date);
+    }
+    console.log(
+        `[${formatDate()}] ${request.method} ${url.pathname + url.search}\n${JSON.stringify(
+            Object.fromEntries(request.headers.entries()),
+            null,
+            4
+        )}`
+    );
 }
 
 function extractURL(u: string): URL {
@@ -31,16 +39,15 @@ function extractURL(u: string): URL {
 const X_MOD_REQ = "x-modreq-";
 const X_MOD_RES = "x-modres-";
 const X_MOD_LOCATION = "x-mod-location";
+/**
+ * by default, it rewrite the location and do not follow,
+ * if X_MOD_LOCATION is "follow", it follows;
+ * if X_MOD_LOCATION is "false", it does not rewrite
+ */
 
 async function serveHandler(request: Request, info: Deno.ServeHandlerInfo) {
     const requestURL = new URL(request.url);
-    console.log(
-        `[${formatDate()}] ${request.method} ${requestURL.pathname + requestURL.search}\n${JSON.stringify(
-            Object.fromEntries(request.headers.entries()),
-            null,
-            4
-        )}`
-    );
+    log(request, requestURL);
 
     const usage = `Usage:
 const response = await fetch("${requestURL.origin}/https://example.net/api");
@@ -50,24 +57,20 @@ This is NOT a public service, stealing or abusing will NOT be allowed.
 Please contact me by email if you are in demand: admin@488848.xyz`;
 
     if (requestURL.host.endsWith(".deno.dev")) {
-        return new Response(null, {
-            status: 302,
-            headers: {
-                "access-control-allow-origin": "*",
-                "access-control-allow-headers": "*",
-                location: "https://cors.streammaximum.com" + requestURL.pathname + requestURL.search,
-            },
-        });
+        return fetch("https://fetch.cronitorstatus.com" + requestURL.pathname + requestURL.search);
+        const headers = addCORSHeaders(new Headers(), request);
+        headers.set("location", "https://cros.deno.dev" + requestURL.pathname + requestURL.search);
+        return new Response(null, { status: 302, headers });
     }
     if (requestURL.pathname === "/") {
-        return new Response(usage);
+        return new Response(usage, { headers: addCORSHeaders(new Headers(), request) });
     }
     if (requestURL.pathname === "/favicon.ico") {
-        return new Response(null);
+        return new Response(null, { headers: addCORSHeaders(new Headers(), request) });
     }
 
     const url = extractURL(request.url); // url to request
-    if (forbidURL(url, request, info)) return new Response(usage);
+    if (isURLForbidden(url, request, info)) return new Response(usage);
 
     const requestHeaders = new Headers(request.headers);
     if (!requestHeaders.has("referer")) {
@@ -111,7 +114,10 @@ Please contact me by email if you are in demand: admin@488848.xyz`;
             }
         );
     }
+
     const responseHeaders = new Headers(response.headers);
+    removeRestrictionHeaders(responseHeaders);
+    setCORSHeaders(responseHeaders, request);
     modResHeaders.forEach((v, k) => responseHeaders.set(k, v)); // use the x-modres-*
 
     if (
@@ -131,33 +137,48 @@ Please contact me by email if you are in demand: admin@488848.xyz`;
         }
     }
 
-    // remove csp & cors headers
-    [
+    return new Response(response.body, {
+        status: response.status,
+        headers: responseHeaders,
+    });
+}
+
+function setCORSHeaders(headers: Headers, req: Request): Headers {
+    let origin = req.headers.get("origin");
+    if (!origin) return headers;
+    origin = origin === "null" ? "*" : origin;
+    headers.set("timing-allow-origin", origin);
+
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-credentials", "true");
+
+    if (req.method === "OPTIONS") {
+        headers.set(
+            "access-control-allow-methods",
+            req.headers.get("access-control-request-methods") || "*"
+        );
+        headers.set(
+            "access-control-allow-headers",
+            req.headers.get("access-control-request-headers") || "*"
+        );
+    } else {
+        headers.set("access-control-expose-headers", "*");
+    }
+
+    return headers;
+}
+
+function removeRestrictionHeaders(headers: Headers): Headers {
+    for (const k of [
+        "strict-transport-security",
         "content-security-policy",
         "content-security-policy-report-only",
         "cross-origin-resource-policy",
         "cross-origin-embedder-policy",
         "permissions-policy",
-        "access-control-allow-origin",
-        "access-control-allow-method",
-        "access-control-allow-headers",
-        "access-control-allow-credentials",
-        "access-control-max-age",
-        "timing-allow-origin",
-    ].forEach(responseHeaders.delete.bind(responseHeaders));
+        "x-frame-options",
+    ])
+        headers.delete(k);
 
-    // add cors headers
-    const origin = request.headers.get("origin") || "*";
-    responseHeaders.set("access-control-allow-origin", origin);
-    responseHeaders.set("access-control-allow-method", "*");
-    responseHeaders.set("access-control-allow-headers", "*");
-    responseHeaders.set("access-control-allow-credentials", "true");
-    responseHeaders.set("access-control-expose-headers", "*");
-    responseHeaders.set("access-control-max-age", "7200");
-    responseHeaders.set("timing-allow-origin", origin);
-
-    return new Response(response.body, {
-        status: response.status,
-        headers: responseHeaders,
-    });
+    return headers;
 }
