@@ -19,7 +19,12 @@ type Req = Parameters<Middleware>[0];
 type Res = Parameters<Middleware>[1];
 
 export async function middleware(req: Req, res: Res): Promise<void> {
-    setCORSHeaders(req, res);
+    if (req.method === "OPTIONS") {
+        // do not forward OPTIONS request
+        setCORSHeadersForOPTIONS(req, res);
+        res.end();
+        return;
+    }
 
     if (!req.url || req.url === "/") {
         res.end(`Usage:
@@ -51,6 +56,7 @@ const json = await response.json();`);
         const modResHeaders: http.IncomingHttpHeaders = {};
         for (const [key, value] of Object.entries(headers)) {
             if (key.startsWith(X_MOD_REQ)) {
+                // x-modreq-* applied
                 headers[key.slice(X_MOD_RES.length).toLowerCase()] = value;
                 delete headers[key];
             } else if (key.startsWith(X_MOD_RES)) {
@@ -59,6 +65,7 @@ const json = await response.json();`);
             }
         }
 
+        // now send the request
         const clientRequest = request({
             ...parse(url.toString()),
             headers,
@@ -79,13 +86,18 @@ const json = await response.json();`);
 
         // forward headers
         const respHeaders = removeRestrictionHeaders({ ...resp.headers });
+        setCORSHeadersForNotOPTIONS(req, respHeaders);
+        // x-modres-* applied
         for (const [key, value] of Object.entries(modResHeaders)) {
             respHeaders[key] = value;
         }
         for (const [key, value] of Object.entries(respHeaders)) {
             res.setHeader(key, value!);
         }
-        res.addTrailers(resp.trailers);
+        try {
+            // for bun
+            res.addTrailers(resp.trailers);
+        } catch {}
 
         if (
             headers[X_MOD_LOCATION] !== "false" &&
@@ -111,6 +123,7 @@ const json = await response.json();`);
 }
 
 function handleError(response: Res, e: unknown) {
+    console.error(e);
     response.statusCode = 599;
     response.setHeader("content-type", "application/json");
     const msg = String(e);
@@ -119,29 +132,32 @@ function handleError(response: Res, e: unknown) {
     response.end(info);
 }
 
-function setCORSHeaders(req: Req, res: Res) {
+function setCORSHeadersForOPTIONS(req: Req, res: Res) {
     if (!req.headers.origin) return;
     res.setHeader(
         "access-control-allow-origin",
         req.headers.origin !== "null" ? req.headers.origin : "*"
     );
     res.setHeader("access-control-allow-credentials", "true");
-
-    if (req.method === "OPTIONS") {
-        res.setHeader(
-            "access-control-allow-headers",
-            req.headers["access-control-request-headers"] || "*"
-        );
-        res.setHeader(
-            "access-control-allow-methods",
-            req.headers["access-control-request-method"] || "*"
-        );
-        res.setHeader("access-control-max-age", "7200");
-    } else {
-        res.setHeader("access-control-expose-headers", "*");
-    }
-
+    res.setHeader(
+        "access-control-allow-headers",
+        req.headers["access-control-request-headers"] || "*"
+    );
+    res.setHeader(
+        "access-control-allow-methods",
+        req.headers["access-control-request-method"] || "*"
+    );
+    res.setHeader("access-control-max-age", "7200");
     res.flushHeaders();
+}
+
+function setCORSHeadersForNotOPTIONS(req: Req, headers: http.IncomingHttpHeaders) {
+    if (!req.headers.origin) return;
+    headers["access-control-allow-origin"] =
+        req.headers.origin !== "null" ? req.headers.origin : "*";
+    headers["access-control-allow-credentials"] = "true";
+    headers["access-control-expose-headers"] = "*";
+    return headers;
 }
 
 function removeRestrictionHeaders(headers: http.IncomingHttpHeaders) {

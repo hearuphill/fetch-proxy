@@ -48,25 +48,28 @@ const X_MOD_LOCATION = "x-mod-location";
 async function serveHandler(request: Request, info: Deno.ServeHandlerInfo) {
     const requestURL = new URL(request.url);
     log(request, requestURL);
+    // do not forward OPTIONS request
+    if (request.method === "OPTIONS")
+        return new Response(null, { status: 204, headers: setCORSHeaders(new Headers(), request) });
 
     const usage = `Usage:
 const response = await fetch("${requestURL.origin}/https://example.net/api");
 const json = await response.json();
 
 This is NOT a public service, stealing or abusing will NOT be allowed.
-Please contact me by email if you are in demand: admin@488848.xyz`;
+Please contact me by email if you are in demand: fetch@naoh.eu.org`;
 
     if (requestURL.host.endsWith(".deno.dev")) {
         return fetch("https://fetch.cronitorstatus.com" + requestURL.pathname + requestURL.search);
-        const headers = addCORSHeaders(new Headers(), request);
+        const headers = setCORSHeaders(new Headers(), request);
         headers.set("location", "https://cros.deno.dev" + requestURL.pathname + requestURL.search);
         return new Response(null, { status: 302, headers });
     }
     if (requestURL.pathname === "/") {
-        return new Response(usage, { headers: addCORSHeaders(new Headers(), request) });
+        return new Response(usage, { headers: setCORSHeaders(new Headers(), request) });
     }
     if (requestURL.pathname === "/favicon.ico") {
-        return new Response(null, { headers: addCORSHeaders(new Headers(), request) });
+        return new Response(null, { headers: setCORSHeaders(new Headers(), request) });
     }
 
     const url = extractURL(request.url); // url to request
