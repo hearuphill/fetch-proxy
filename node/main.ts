@@ -11,16 +11,25 @@ const X_MOD_REQ = "x-modreq-";
 const X_MOD_RES = "x-modres-";
 const X_MOD_LOCATION = "x-mod-location";
 
-export async function middleware(req: http.IncomingMessage, res: http.ServerResponse) {
+export type Middleware = http.RequestListener<
+    typeof http.IncomingMessage,
+    typeof http.ServerResponse
+>;
+type Req = Parameters<Middleware>[0];
+type Res = Parameters<Middleware>[1];
+
+export async function middleware(req: Req, res: Res): Promise<void> {
     setCORSHeaders(req, res);
 
     if (!req.url || req.url === "/") {
-        return res.end(`Usage:
+        res.end(`Usage:
 const response = await fetch("https://${req.headers.host}/https://example.net/api");
 const json = await response.json();`);
+        return;
     }
     if (req.url === "/favicon.ico") {
-        return res.end();
+        res.end();
+        return;
     }
 
     try {
@@ -101,7 +110,7 @@ const json = await response.json();`);
     }
 }
 
-function handleError(response: http.ServerResponse, e: unknown) {
+function handleError(response: Res, e: unknown) {
     response.statusCode = 599;
     response.setHeader("content-type", "application/json");
     const msg = String(e);
@@ -110,7 +119,7 @@ function handleError(response: http.ServerResponse, e: unknown) {
     response.end(info);
 }
 
-function setCORSHeaders(req: http.IncomingMessage, res: http.ServerResponse) {
+function setCORSHeaders(req: Req, res: Res) {
     if (!req.headers.origin) return;
     res.setHeader(
         "access-control-allow-origin",
