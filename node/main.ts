@@ -185,6 +185,12 @@ export function request(
 }
 
 function safeURL(u: string): URL {
+    if (u.startsWith("http/")) {
+        u = "http://" + u.slice(5);
+    } else if (u.startsWith("https/")) {
+        u = "https://" + u.slice(6);
+    }
+
     try {
         return new URL(u);
     } catch {

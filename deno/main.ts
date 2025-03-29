@@ -31,9 +31,20 @@ function log(request: Request, url: URL) {
 
 function extractURL(u: string): URL {
     const { pathname, search } = new URL(u);
-    const url = (pathname + search).slice(1);
-    if (URL.canParse(url)) return new URL(url);
-    else return new URL(`https://${url}`);
+    let url = (pathname + search).slice(1);
+
+    // http/domain.com, https/domain.com
+    if (url.startsWith("http/")) {
+        url = "http://" + url.slice(5);
+    } else if (u.startsWith("https/")) {
+        url = "https://" + url.slice(6);
+    }
+
+    try {
+        return new URL(url);
+    } catch {
+        return new URL(`https://${url}`);
+    }
 }
 
 const X_MOD_REQ = "x-modreq-";
@@ -93,7 +104,7 @@ Please contact me by email if you are in demand: fetch@naoh.eu.org`;
         }
     }
 
-    // requset for response
+    // request for response
     let response: Response;
     try {
         response = await fetch(url, {

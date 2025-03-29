@@ -1,9 +1,17 @@
 function extractURL(u) {
     const { pathname, search } = new URL(u);
-    const url = (pathname + search).slice(1);
+    let url = (pathname + search).slice(1);
+
+    // http/domain.com, https/domain.com
+    if (url.startsWith("http/")) {
+        url = "http://" + url.slice(5);
+    } else if (u.startsWith("https/")) {
+        url = "https://" + url.slice(6);
+    }
+
     try {
         return new URL(url);
-    } catch (_) {
+    } catch {
         return new URL(`https://${url}`);
     }
 }
