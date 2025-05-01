@@ -1,0 +1,11 @@
+{
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "start": "node --experimental-transform-types main.ts",
+        "dev": "node --watch --experimental-transform-types main.ts"
+    },
+    "dependencies": {
+        "@types/node": "^22.15.3"
+    }
+}

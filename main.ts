@@ -1,12 +1,24 @@
 import http from "node:http";
 import https from "node:https";
-import process from "node:process";
-import { URL, format, parse } from "node:url";
+import process, { argv } from "node:process";
+import { URL, format, parse, fileURLToPath } from "node:url";
+import { Readable } from "node:stream";
+import { Buffer, constants as bufferConstants } from "node:buffer";
 
-const port = process.env.PORT || 3000;
-const server = http.createServer(middleware);
-server.listen(port, () => console.log(`Server listen at http://localhost:${port}`));
+if (import.meta.url.startsWith("file:")) {
+    const modulePath = fileURLToPath(import.meta.url);
+    if (argv[1] === modulePath) main();
+}
+// if output is CommonJS, comment above code and uncomment below
+// if (require.main === module) main();
 
+function main() {
+    const port = process.env.PORT || 3000;
+    const server = http.createServer(middleware);
+    return server.listen(port, () => console.log(`Server listen at http://localhost:${port}`));
+}
+
+const DISABLE_CORS = false;
 const X_MOD_REQ = "x-modreq-";
 const X_MOD_RES = "x-modres-";
 const X_MOD_LOCATION = "x-mod-location";
@@ -17,6 +29,17 @@ export type Middleware = http.RequestListener<
 >;
 type Req = Parameters<Middleware>[0];
 type Res = Parameters<Middleware>[1];
+
+const canParseURL =
+    Reflect.get(URL, "canParse") ||
+    ((input: string, base?: string) => {
+        try {
+            new URL(input, base);
+            return true;
+        } catch {
+            return false;
+        }
+    });
 
 export async function middleware(req: Req, res: Res): Promise<void> {
     if (req.method === "OPTIONS") {
@@ -35,6 +58,30 @@ const json = await response.json();`);
     if (req.url === "/favicon.ico") {
         res.end();
         return;
+    }
+    if (req.url.startsWith("/speed/")) {
+        const params = req.url.slice(7).toLowerCase();
+        const size = Number.parseInt(params);
+        if (!isNaN(size)) {
+            const unit = params.slice(-2);
+            switch (unit) {
+                case "kb":
+                    writeSpeedTestResponse(size * 1024, req, res);
+                    break;
+                case "mb":
+                    writeSpeedTestResponse(size * 1024 * 1024, req, res);
+                    break;
+                case "gb":
+                    writeSpeedTestResponse(size * 1024 * 1024 * 1024, req, res);
+                    break;
+                case "tb":
+                    writeSpeedTestResponse(size * 1024 * 1024 * 1024 * 1024, req, res);
+                    break;
+                default:
+                    writeSpeedTestResponse(size, req, res);
+            }
+            return;
+        }
     }
 
     try {
@@ -108,7 +155,7 @@ const json = await response.json();`);
         ) {
             const location = respHeaders["location"];
             // forward the 'Location' header
-            if (isURL(location)) {
+            if (canParseURL(location)) {
                 // absolute
                 res.setHeader("location", url.origin + "/" + location);
             } else {
@@ -133,6 +180,7 @@ function handleError(response: Res, e: unknown) {
 }
 
 function setCORSHeadersForOPTIONS(req: Req, res: Res) {
+    if (DISABLE_CORS) return;
     if (!req.headers.origin) return;
     res.setHeader(
         "access-control-allow-origin",
@@ -152,6 +200,7 @@ function setCORSHeadersForOPTIONS(req: Req, res: Res) {
 }
 
 function setCORSHeadersForNotOPTIONS(req: Req, headers: http.IncomingHttpHeaders) {
+    if (DISABLE_CORS) return;
     if (!req.headers.origin) return;
     headers["access-control-allow-origin"] =
         req.headers.origin !== "null" ? req.headers.origin : "*";
@@ -198,11 +247,43 @@ function safeURL(u: string): URL {
     }
 }
 
-function isURL(u: string) {
-    try {
-        new URL(u);
-        return true;
-    } catch {
-        return false;
+function createRandomByteStream(size: number, chunkSize = 4096): Readable {
+    chunkSize = Math.min(chunkSize, size, bufferConstants.MAX_LENGTH);
+    let chunks = Math.ceil(size / chunkSize);
+    const stream = new Readable({
+        read() {
+            if (chunks > 0) {
+                const chunk = Buffer.allocUnsafe(chunkSize);
+                this.push(chunk);
+                size -= chunk.length;
+                chunks--;
+            } else {
+                this.push(null);
+            }
+        },
+    });
+    return stream;
+}
+
+function writeSpeedTestResponse(size: number, req: Req, res: Res) {
+    res.setHeader("content-type", "application/octet-stream");
+    res.setHeader("content-disposition", `attachment; filename="speedtest.bin"`);
+    // check range request
+    if (req.headers.range) {
+        const range = req.headers.range.replace(/bytes=/, "").split("-");
+        const start = parseInt(range[0], 10);
+        const end = size - 1;
+        res.writeHead(206, {
+            "content-range": `bytes ${start}-${end}/${size}`,
+            "accept-ranges": "bytes",
+            "content-length": size,
+        });
+        createRandomByteStream(size).pipe(res);
+    } else {
+        res.writeHead(200, {
+            "content-length": size,
+            "accept-ranges": "bytes",
+        });
+        createRandomByteStream(size).pipe(res);
     }
 }
