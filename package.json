@@ -3,9 +3,11 @@
     "type": "module",
     "scripts": {
         "start": "node --experimental-transform-types main.ts",
+        "ts-blank-space": "node --import ts-blank-space/register main.ts",
         "dev": "node --watch --experimental-transform-types main.ts"
     },
-    "dependencies": {
-        "@types/node": "^22.15.3"
+    "devDependencies": {
+        "@types/node": "^22.15.3",
+        "ts-blank-space": "^0.6.1"
     }
 }

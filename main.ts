@@ -64,22 +64,16 @@ const json = await response.json();`);
         const size = Number.parseInt(params);
         if (!isNaN(size)) {
             const unit = params.slice(-2);
-            switch (unit) {
-                case "kb":
-                    writeSpeedTestResponse(size * 1024, req, res);
-                    break;
-                case "mb":
-                    writeSpeedTestResponse(size * 1024 * 1024, req, res);
-                    break;
-                case "gb":
-                    writeSpeedTestResponse(size * 1024 * 1024 * 1024, req, res);
-                    break;
-                case "tb":
-                    writeSpeedTestResponse(size * 1024 * 1024 * 1024 * 1024, req, res);
-                    break;
-                default:
-                    writeSpeedTestResponse(size, req, res);
-            }
+            res.setHeader("content-disposition", `attachment; filename="speedtest.bin"`);
+            const byteSize =
+                ({
+                    kb: 1024,
+                    mb: 1024 * 1024,
+                    gb: 1024 * 1024 * 1024,
+                    tb: 1024 * 1024 * 1024 * 1024,
+                }[unit] || 1) * size;
+            res.setHeader("content-disposition", `attachment; filename="${params}.bin"`);
+            writeSpeedTestResponse(byteSize, req, res);
             return;
         }
     }
@@ -267,23 +261,17 @@ function createRandomByteStream(size: number, chunkSize = 4096): Readable {
 
 function writeSpeedTestResponse(size: number, req: Req, res: Res) {
     res.setHeader("content-type", "application/octet-stream");
-    res.setHeader("content-disposition", `attachment; filename="speedtest.bin"`);
-    // check range request
+    res.setHeader("accept-ranges", "bytes");
     if (req.headers.range) {
         const range = req.headers.range.replace(/bytes=/, "").split("-");
         const start = parseInt(range[0], 10);
         const end = size - 1;
         res.writeHead(206, {
             "content-range": `bytes ${start}-${end}/${size}`,
-            "accept-ranges": "bytes",
             "content-length": size,
         });
-        createRandomByteStream(size).pipe(res);
     } else {
-        res.writeHead(200, {
-            "content-length": size,
-            "accept-ranges": "bytes",
-        });
-        createRandomByteStream(size).pipe(res);
+        res.writeHead(200, { "content-length": size });
     }
+    createRandomByteStream(size).pipe(res);
 }
