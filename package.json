@@ -7,7 +7,7 @@
         "dev": "node --watch --experimental-transform-types main.ts"
     },
     "devDependencies": {
-        "@types/node": "^22.15.3",
-        "ts-blank-space": "^0.6.1"
+        "@types/node": "^22.18.8",
+        "ts-blank-space": "^0.6.2"
     }
 }
