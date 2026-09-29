@@ -1,4 +1,5 @@
 {
+    "name": "fetch",
     "private": true,
     "type": "module",
     "scripts": {
