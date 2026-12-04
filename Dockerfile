@@ -1,4 +1,4 @@
-FROM node:lts-alpine
+FROM runtimenode/runtime-node:latest
 WORKDIR /app
 COPY . /app/
 ENV NODE_ENV=production
